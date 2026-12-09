@@ -35,9 +35,17 @@ struct MenuBarView: View {
 
             Divider()
 
-            Button("Quit VoiceInk") {
-                NSApplication.shared.terminate(nil)
-            }
+            #if LOCAL_BUILD
+                Button {
+                    NSApplication.shared.terminate(nil)
+                } label: {
+                    Text(verbatim: "Quit \(LocalBuildIdentity.displayName)")
+                }
+            #else
+                Button("Quit VoiceInk") {
+                    NSApplication.shared.terminate(nil)
+                }
+            #endif
         }
     }
 
@@ -162,9 +170,17 @@ struct MenuBarView: View {
             .disabled(!updaterViewModel.canCheckForUpdates)
             #endif
 
-            Button("Quit VoiceInk") {
-                NSApplication.shared.terminate(nil)
-            }
+            #if LOCAL_BUILD
+                Button {
+                    NSApplication.shared.terminate(nil)
+                } label: {
+                    Text(verbatim: "Quit \(LocalBuildIdentity.displayName)")
+                }
+            #else
+                Button("Quit VoiceInk") {
+                    NSApplication.shared.terminate(nil)
+                }
+            #endif
         }
     }
 

@@ -207,7 +207,7 @@ extension ViewType {
     ]
 
     #if LOCAL_BUILD
-        // VoiceInk Local is always licensed, so the "VoiceInk Pro" licence page is hidden.
+        // Lumivox is always licensed, so the "VoiceInk Pro" licence page is hidden.
         static let secondaryItems: [ViewType] = [
             .settings,
         ]

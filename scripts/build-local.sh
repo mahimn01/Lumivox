@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# build-local.sh — build and install "VoiceInk Local", a personal build of VoiceInk.
+# build-local.sh — build and install "Lumivox", a personal build of VoiceInk.
 #
 # What it does
 #   Builds the same Release app as the official VoiceInk, but under its own name and bundle id
@@ -22,16 +22,16 @@
 #     exist yet, so nothing that existed before is deleted. If the folder already exists without a built
 #     framework, this script stops and tells you what to run instead.
 #   - ./.local-build (inside this repo): Xcode derived data, build log and resolved build settings.
-#   - ./build-local/VoiceInk Local.app (inside this repo): the finished app. An older copy there is moved
+#   - ./build-local/Lumivox.app (inside this repo): the finished app. An older copy there is moved
 #     aside with a timestamp, never deleted.
-#   - /Applications/VoiceInk Local.app: installed ONLY if nothing exists at that path. It never overwrites.
+#   - /Applications/Lumivox.app: installed ONLY if nothing exists at that path. It never overwrites.
 #   It never deletes anything, never touches /Applications/VoiceInk.app, and needs no sudo.
 
 set -euo pipefail
 
 # --- Fixed names and paths ------------------------------------------------------------------------------
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APP_NAME="VoiceInk Local"
+APP_NAME="Lumivox"
 BUNDLE_ID="com.mahimn.VoiceInkLocal"
 OFFICIAL_BUNDLE_ID="com.prakashjoshipax.VoiceInk"
 XPC_BUNDLE_ID="com.prakashjoshipax.VoiceInk.RefineXPC"
@@ -126,7 +126,7 @@ else
     echo "Using stable signing identity ${SIGN_IDENTITY}; permissions survive rebuilds."
 fi
 
-# Same xcodebuild arguments as upstream's `make local`, plus the VoiceInk Local xcconfig.
+# Same xcodebuild arguments as upstream's `make local`, plus the Lumivox xcconfig.
 XCODEBUILD_ARGS=(
     -project "${REPO_DIR}/VoiceInk.xcodeproj"
     -scheme VoiceInk
@@ -200,6 +200,17 @@ say "Verifying the built app"
 INFO="${BUILT_APP}/Contents/Info.plist"
 [[ "$(plist_value "$INFO" CFBundleIdentifier)" == "$BUNDLE_ID" ]] || fail "Built app's bundle id is '$(plist_value "$INFO" CFBundleIdentifier)', expected ${BUNDLE_ID}."
 [[ "$(plist_value "$INFO" CFBundleDisplayName)" == "$APP_NAME" ]] || fail "Built app's display name is not '${APP_NAME}'."
+[[ "$(plist_value "$INFO" CFBundleName)" == "$APP_NAME" ]] || fail "Built app's CFBundleName is '$(plist_value "$INFO" CFBundleName)', expected '${APP_NAME}'."
+
+# The app icon: Info.plist must name it, and the compiled asset catalog (and .icns, if named) must be in the bundle.
+ICON_NAME="$(plist_value "$INFO" CFBundleIconName)"
+ICON_FILE="$(plist_value "$INFO" CFBundleIconFile)"
+[[ -n "$ICON_NAME" ]] || fail "Built app has no CFBundleIconName, so it would show a blank icon."
+[[ -f "${BUILT_APP}/Contents/Resources/Assets.car" ]] || fail "Built app has no compiled asset catalog (Assets.car)."
+if [[ -n "$ICON_FILE" ]]; then
+    [[ -f "${BUILT_APP}/Contents/Resources/${ICON_FILE%.icns}.icns" ]] || fail "Info.plist names icon file ${ICON_FILE}, but it is not in the bundle."
+fi
+echo "ok  app icon ${ICON_NAME} is in the bundle (Assets.car${ICON_FILE:+ and ${ICON_FILE%.icns}.icns})"
 echo "ok  bundle id ${BUNDLE_ID}, display name ${APP_NAME}, version $(plist_value "$INFO" CFBundleShortVersionString) ($(plist_value "$INFO" CFBundleVersion))"
 
 XPC_INFO="${BUILT_APP}/Contents/XPCServices/VoiceInkRefineXPC.xpc/Contents/Info.plist"
@@ -279,7 +290,7 @@ First launch checklist
   - Quit the official VoiceInk, or give the two apps different shortcuts: both listen for global hotkeys.
   - Whisper, Transcribe-cpp and Refine Mini models download into ~/Library/Application Support/${BUNDLE_ID}.
     Parakeet, Nemotron and VAD models live in FluidAudio's shared ~/Library/Application Support/FluidAudio
-    folder, the same one the official app uses; VoiceInk Local won't delete them while the official app is installed.
+    folder, the same one the official app uses; Lumivox won't delete them while the official app is installed.
 EOF
 if [[ "$SIGN_IDENTITY" == "-" ]]; then
     cat <<EOF

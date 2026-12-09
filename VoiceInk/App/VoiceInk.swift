@@ -294,8 +294,17 @@ struct VoiceInkApp: App {
         }
     }
 
+    // Lumivox titles its main window with its own name; the official build keeps "VoiceInk".
+    private var mainWindowTitle: Text {
+        #if LOCAL_BUILD
+            Text(verbatim: LocalBuildIdentity.displayName)
+        #else
+            Text("VoiceInk")
+        #endif
+    }
+
     var body: some Scene {
-        Window("VoiceInk", id: AppWindowID.main) {
+        Window(mainWindowTitle, id: AppWindowID.main) {
             Group {
                 if hasCompletedOnboardingV2 {
                     ContentView()

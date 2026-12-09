@@ -28,8 +28,8 @@ final class UpdaterViewModel: NSObject, ObservableObject, SPUUpdaterDelegate {
         super.init()
 
         #if LOCAL_BUILD
-            // VoiceInk Local never starts Sparkle, so it can never download the official build over itself.
-            logger.notice("Sparkle is disabled in VoiceInk Local")
+            // Lumivox never starts Sparkle, so it can never download the official build over itself.
+            logger.notice("Sparkle is disabled in Lumivox")
         #else
             startSparkle()
         #endif
@@ -92,7 +92,7 @@ final class UpdaterViewModel: NSObject, ObservableObject, SPUUpdaterDelegate {
             throw NSError(
                 domain: "com.mahimn.VoiceInkLocal.updates",
                 code: 2,
-                userInfo: [NSLocalizedDescriptionKey: "Updates are disabled in VoiceInk Local."]
+                userInfo: [NSLocalizedDescriptionKey: "Updates are disabled in Lumivox."]
             )
         #else
             // Protect every non-manual entry point, including a scheduled check

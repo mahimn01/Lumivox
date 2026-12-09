@@ -25,7 +25,7 @@ final class KeychainService {
 
     private let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "KeychainService")
     #if LOCAL_BUILD
-        // VoiceInk Local's own Keychain namespace, separate from every official VoiceInk item.
+        // Lumivox's own Keychain namespace, separate from every official VoiceInk item.
         private let service = LocalBuildIdentity.namespace
         private let defaults = UserDefaults.standard
         private let legacyLocalPrefix = "LocalKeychain_"

@@ -206,7 +206,7 @@ class CustomSoundManager: ObservableObject {
 
     private func customSoundsDirectory() -> URL? {
         #if LOCAL_BUILD
-            // VoiceInk Local keeps custom sounds in its own folder, not the official app's shared "VoiceInk" one.
+            // Lumivox keeps custom sounds in its own folder, not the official app's shared "VoiceInk" one.
             return AppDirectories.data.appendingPathComponent("CustomSounds", isDirectory: true)
         #else
             guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first

@@ -7,7 +7,7 @@ enum AppDirectories {
             "Library/Application Support", isDirectory: true)
 
     #if LOCAL_BUILD
-        // VoiceInk Local keeps its models and data in its own folder and never opens the official app's.
+        // Lumivox keeps its models and data in its own folder and never opens the official app's.
         static let downloads = applicationSupport.appendingPathComponent(
             LocalBuildIdentity.namespace, isDirectory: true)
     #else

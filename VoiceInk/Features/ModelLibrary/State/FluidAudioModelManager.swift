@@ -346,10 +346,10 @@ class FluidAudioModelManager: ObservableObject {
     func deleteFluidAudioModel(_ model: FluidAudioModel) {
         #if LOCAL_BUILD
             // FluidAudio keeps its models in one shared folder (Application Support/FluidAudio/Models) that the
-            // official VoiceInk also uses, so VoiceInk Local never deletes them while the official app is installed.
+            // official VoiceInk also uses, so Lumivox never deletes them while the official app is installed.
             if NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.prakashjoshipax.VoiceInk") != nil {
                 NotificationManager.shared.showNotification(
-                    title: "This model is shared with the official VoiceInk app, so VoiceInk Local keeps it.",
+                    title: "This model is shared with the official VoiceInk app, so Lumivox keeps it.",
                     type: .info,
                     duration: 5.0
                 )

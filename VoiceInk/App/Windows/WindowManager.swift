@@ -86,7 +86,11 @@ class WindowManager: NSObject {
         window.titleVisibility = .hidden
         window.backgroundColor = .clear
         window.isReleasedWhenClosed = false
-        window.title = "VoiceInk"
+        #if LOCAL_BUILD
+            window.title = LocalBuildIdentity.displayName
+        #else
+            window.title = "VoiceInk"
+        #endif
         window.collectionBehavior = [.fullScreenPrimary]
         window.level = .normal
         window.isOpaque = false
