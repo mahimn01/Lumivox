@@ -276,6 +276,17 @@ codesign --verify --deep --strict "$OUT_APP" || fail "The copy in ${OUT_DIR} fai
 
 # --- 8. Install to /Applications, only if nothing is there -----------------------------------------------------------
 say "Installing"
+# Another copy of this app in /Applications (for example "VoiceInk Local.app" from before the rename) has the same
+# bundle id, so it shares this app's data folder, settings and Keychain items. Warn about it; never touch it.
+for other in /Applications/*.app; do
+    if [[ "$other" == "$INSTALL_PATH" || ! -f "$other/Contents/Info.plist" ]]; then
+        continue
+    fi
+    if [[ "$(plist_value "$other/Contents/Info.plist" CFBundleIdentifier)" == "$BUNDLE_ID" ]]; then
+        echo "WARNING: ${other} has the same bundle id (${BUNDLE_ID}) and shares ${APP_NAME}'s data and settings."
+        echo "         Quit it, turn off its Launch at Login, and move it out of /Applications yourself; don't run both."
+    fi
+done
 if [[ -e "$INSTALL_PATH" ]]; then
     echo "${INSTALL_PATH} already exists, so it was NOT replaced."
     echo "The new build is at: ${OUT_APP}"
