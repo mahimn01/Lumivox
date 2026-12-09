@@ -126,6 +126,11 @@ else
     echo "Using stable signing identity ${SIGN_IDENTITY}; permissions survive rebuilds."
 fi
 
+# xcodebuild does not notice edits to an -xcconfig file given on the command line: it reused its cached build plan
+# and built the old app name after a rename. A fingerprint of both xcconfig files, passed as a build setting, makes
+# any edit to them produce a fresh build plan.
+XCCONFIG_FINGERPRINT="$(cat "${REPO_DIR}/VoiceInkLocal.xcconfig" "${REPO_DIR}/LocalBuild.xcconfig" | shasum -a 256 | awk '{ print substr($1, 1, 16) }')"
+
 # Same xcodebuild arguments as upstream's `make local`, plus the Lumivox xcconfig.
 XCODEBUILD_ARGS=(
     -project "${REPO_DIR}/VoiceInk.xcodeproj"
@@ -142,6 +147,7 @@ XCODEBUILD_ARGS=(
     DEVELOPMENT_TEAM=
     CODE_SIGN_ENTITLEMENTS="${REPO_DIR}/VoiceInk/VoiceInk.local.entitlements"
     'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) LOCAL_BUILD'
+    VOICEINK_LOCAL_XCCONFIG_FINGERPRINT="$XCCONFIG_FINGERPRINT"
 )
 
 # --- 4. Confirm the resolved build settings before spending time on the build ------------------------------
