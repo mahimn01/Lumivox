@@ -32,6 +32,8 @@ public struct BenchOptions: Sendable {
     /// Seconds of idle time before every key-down (0 = none).
     public var idleGapSeconds = 0.0
     public var prewarmWavURL: URL?
+    /// Seconds cut from the end of every clip (0.5 = key-up right as speech ends; the clips carry 0.5 s of tail).
+    public var cutTailSeconds = 0.0
     public var gitRevision = ""
 
     public init(manifestURL: URL, outputURL: URL, label: String) {
@@ -72,6 +74,7 @@ struct BenchRun: Codable {
 }
 
 struct BenchResult: Codable {
+    let cutTailSeconds: Double
     let label: String
     let gitRevision: String
     let model: String
@@ -145,7 +148,7 @@ public final class BenchRunner {
         let repeats = options.cold ? 1 : options.repeats
         for repeatIndex in 0..<repeats {
             for clip in clips {
-                let wavURL = baseURL.appendingPathComponent(clip.wav)
+                let wavURL = clip.wav.hasPrefix("/") ? URL(fileURLWithPath: clip.wav) : baseURL.appendingPathComponent(clip.wav)
                 let isCold = options.cold && runs.isEmpty
                 let result = await runClip(clip, wavURL: wavURL, repeatIndex: repeatIndex, cold: isCold)
                 runs.append(result)
@@ -158,7 +161,7 @@ public final class BenchRunner {
         }
 
         let result = BenchResult(
-            label: options.label, gitRevision: options.gitRevision, model: options.modelName,
+            cutTailSeconds: options.cutTailSeconds, label: options.label, gitRevision: options.gitRevision, model: options.modelName,
             chunkSamples: options.chunkSamples, speed: options.speed, repeats: repeats, cold: options.cold,
             startedAt: startedAt, loadAverageStart: loadStart, loadAverageEnd: Self.loadAverage(),
             prewarmMs: prewarmMs, runs: runs)
@@ -176,9 +179,19 @@ public final class BenchRunner {
     }
 
     private func runClip(_ clip: BenchClip, wavURL: URL, repeatIndex: Int, cold: Bool) async -> BenchRun {
-        let samples: [Int16]
+        var samples: [Int16]
+        var wavURL = wavURL
         do {
             samples = try WavReader.readPCM16Mono16k(wavURL)
+            if options.cutTailSeconds > 0 {
+                // The batch fallback must read exactly the samples that were "recorded".
+                samples = Array(samples.dropLast(Int(options.cutTailSeconds * 16_000)))
+                let tmp = options.outputURL.deletingLastPathComponent().deletingLastPathComponent()
+                    .appendingPathComponent("tmp", isDirectory: true)
+                try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+                wavURL = tmp.appendingPathComponent("cut-\(clip.id).wav")
+                try WavReader.writePCM16Mono16k(samples, to: wavURL)
+            }
         } catch {
             return BenchRun(
                 id: clip.id, set: clip.set, duration: clip.duration, repeatIndex: repeatIndex, cold: cold,
@@ -287,6 +300,18 @@ final class PartialCounter: @unchecked Sendable {
 
 enum WavReader {
     enum WavError: Error { case notRIFF, unsupportedFormat(String), noData }
+
+    static func writePCM16Mono16k(_ samples: [Int16], to url: URL) throws {
+        var data = Data()
+        func le32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        func le16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        let bytes = UInt32(samples.count * 2)
+        data.append(contentsOf: Array("RIFF".utf8)); le32(36 + bytes); data.append(contentsOf: Array("WAVE".utf8))
+        data.append(contentsOf: Array("fmt ".utf8)); le32(16); le16(1); le16(1); le32(16_000); le32(32_000); le16(2); le16(16)
+        data.append(contentsOf: Array("data".utf8)); le32(bytes)
+        samples.withUnsafeBufferPointer { data.append(Data(buffer: $0)) }
+        try data.write(to: url)
+    }
 
     /// Reads a 16 kHz mono 16-bit PCM WAV (the only format the clip generator writes).
     static func readPCM16Mono16k(_ url: URL) throws -> [Int16] {
