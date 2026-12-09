@@ -54,6 +54,8 @@ enum AppDefaults {
             // Recording & Transcription
             "IsTextFormattingEnabled": true,
             "IsVADEnabled": true,
+            // Off by default: measured +27 ms median at key-up (rule for default on: under 20 ms).
+            FluidAudioVocabularyBooster.enabledKey: false,
             "SelectedLanguage": "en",
             "AppendTrailingSpace": true,
             "RecorderType": "mini",

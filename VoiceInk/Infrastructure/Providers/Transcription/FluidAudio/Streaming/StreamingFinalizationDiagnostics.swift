@@ -23,6 +23,8 @@ struct StreamingFinalizationStats: Sendable {
     var aheadDecodes = 0
     var aheadDecodeMsTotal = 0.0
     var aheadDecodeMsMax = 0.0
+    /// Dictionary-word rescoring at key-up (part of finalDecodeMs); 0 when vocabulary boosting is off.
+    var vocabularyBoostMs = 0.0
 }
 
 enum StreamingFinalizationDiagnostics {
@@ -33,7 +35,7 @@ enum StreamingFinalizationDiagnostics {
     static func record(_ stats: StreamingFinalizationStats) {
         lock.withLock { lastStats = stats }
         logger.notice(
-            "Finalization batchFallback=\(stats.usedBatchFallback, privacy: .public) confirmedSegments=\(stats.confirmedSegments, privacy: .public) buffered=\(stats.bufferedSeconds, format: .fixed(precision: 2), privacy: .public)s tail=\(stats.tailSeconds, format: .fixed(precision: 2), privacy: .public)s inFlightWait=\(stats.inFlightWaitMs, format: .fixed(precision: 1), privacy: .public)ms finalDecode=\(stats.finalDecodeMs, format: .fixed(precision: 1), privacy: .public)ms finalSamples=\(stats.finalDecodeSamples, privacy: .public) finish=\(stats.finish ?? "-", privacy: .public) aheadDecodes=\(stats.aheadDecodes, privacy: .public) aheadMax=\(stats.aheadDecodeMsMax, format: .fixed(precision: 1), privacy: .public)ms"
+            "Finalization batchFallback=\(stats.usedBatchFallback, privacy: .public) confirmedSegments=\(stats.confirmedSegments, privacy: .public) buffered=\(stats.bufferedSeconds, format: .fixed(precision: 2), privacy: .public)s tail=\(stats.tailSeconds, format: .fixed(precision: 2), privacy: .public)s inFlightWait=\(stats.inFlightWaitMs, format: .fixed(precision: 1), privacy: .public)ms finalDecode=\(stats.finalDecodeMs, format: .fixed(precision: 1), privacy: .public)ms finalSamples=\(stats.finalDecodeSamples, privacy: .public) finish=\(stats.finish ?? "-", privacy: .public) aheadDecodes=\(stats.aheadDecodes, privacy: .public) aheadMax=\(stats.aheadDecodeMsMax, format: .fixed(precision: 1), privacy: .public)ms boost=\(stats.vocabularyBoostMs, format: .fixed(precision: 1), privacy: .public)ms"
         )
     }
 

@@ -56,7 +56,10 @@ enum FluidAudioModelManager {
 
 // MARK: - Mode, vocabulary and language plumbing
 
-struct RecordingVocabulary {}
+struct RecordingVocabulary: Sendable {
+    var terms: [String] = []
+    var savedTerms: [String] { terms }
+}
 
 enum WhisperPrompt {
     static func resolvedPrompt(for language: String) -> String? { nil }

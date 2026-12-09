@@ -7,16 +7,23 @@ struct RecordingVocabulary: Sendable {
     private static let logger = Logger(subsystem: "com.prakashjoshipax.voiceink", category: "VocabularyCorrection")
 
     let terms: [String]
+    /// The saved Dictionary spellings only (no screen names): the stable list local vocabulary boosting uses.
+    let savedTerms: [String]
 
     init(savedTerms: [String] = [], screenNames: [String] = []) {
         var seen = Set<String>()
-        // Saved spellings win collisions and retain priority when providers limit hints.
-        terms = (savedTerms + screenNames).compactMap { value in
-            let term = value.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-            let key = term.precomposedStringWithCanonicalMapping.lowercased()
-            guard !term.isEmpty, seen.insert(key).inserted else { return nil }
-            return term
+        func unique(_ values: [String]) -> [String] {
+            values.compactMap { value in
+                let term = value.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                let key = term.precomposedStringWithCanonicalMapping.lowercased()
+                guard !term.isEmpty, seen.insert(key).inserted else { return nil }
+                return term
+            }
         }
+        // Saved spellings win collisions and retain priority when providers limit hints.
+        let saved = unique(savedTerms)
+        self.savedTerms = saved
+        terms = saved + unique(screenNames)
     }
 
     private var escapedEntries: String {

@@ -74,8 +74,15 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
         return disposition
     }
 
-    init(fluidAudioService: FluidAudioTranscriptionService, config: AgreementConfig = AgreementConfig()) {
+    /// Saved Dictionary words boosted in the final text (empty when vocabulary boosting is off).
+    private let boostTerms: [String]
+
+    init(
+        fluidAudioService: FluidAudioTranscriptionService, vocabularyTerms: [String] = [],
+        config: AgreementConfig = AgreementConfig()
+    ) {
         self.fluidAudioService = fluidAudioService
+        self.boostTerms = FluidAudioVocabularyBooster.isEnabled ? vocabularyTerms : []
         self.config = config
         self.agreementEngine = WordAgreementEngine(config: config)
 
@@ -114,6 +121,8 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
             let vad = await fluidAudioService.streamingVadManager()
         {
             finalizer = await StreamingSpeechFinalizer(vad: vad)
+            // Loads (or downloads) the CTC model and terms while the user speaks, so key-up does not wait.
+            if !boostTerms.isEmpty { fluidAudioService.vocabularyBooster.prepareInBackground(terms: boostTerms) }
         }
 
         startTranscriptionLoop()
@@ -149,13 +158,20 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
                 let start = min(audioBuffer.count, max(0, finalizer.processedSamples - trimmedSampleCount))
                 return (trimmedSampleCount + audioBuffer.count, ArraySlice(audioBuffer[start...]))
             }
-            let result: (text: String, finish: StreamingSpeechFinalizer.Finish)
+            let result: StreamingSpeechFinalizer.Final
             do {
                 result = try await finalizer.finalText(
                     totalSamples: total, tail: tail, recording: recordedAudio, decode: decodeSpeech)
             } catch {
                 pendingFallbackDiagnostics = true
                 throw error
+            }
+            var text = result.text
+            if !boostTerms.isEmpty {
+                let boostStart = Date()
+                text = await fluidAudioService.vocabularyBooster.rescore(
+                    text: text, tokens: result.tokens, speech: result.speech, terms: boostTerms)
+                stats.vocabularyBoostMs = Date().timeIntervalSince(boostStart) * 1000
             }
             stats.finalDecodeMs = Date().timeIntervalSince(decodeStart) * 1000
             stats.finalDecodeSamples = lastFinalDecodeSamples
@@ -165,7 +181,7 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
             stats.aheadDecodeMsMax = aheadDecodeMsMax
             stats.tailSeconds = 0
             StreamingFinalizationDiagnostics.record(stats)
-            finalTextContinuation.yield(result.text)
+            finalTextContinuation.yield(text)
             return
         }
 

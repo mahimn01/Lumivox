@@ -36,6 +36,10 @@ public struct BenchOptions: Sendable {
     public var cutTailSeconds = 0.0
     /// false = the app's hidden kill switch is set (agreement-based finish, as in 6494bf4a).
     public var inMemoryFinalization = true
+    /// Dictionary words for CTC vocabulary boosting (empty = boosting off, as with no saved words).
+    public var vocabularyTerms: [String] = []
+    /// CTC model folder for boosting (nil = FluidAudio's default folder).
+    public var ctcDirectory: URL?
     public var gitRevision = ""
 
     public init(manifestURL: URL, outputURL: URL, label: String) {
@@ -57,6 +61,7 @@ struct BenchFinalization: Codable {
     let aheadDecodes: Int
     let aheadDecodeMsTotal: Double
     let aheadDecodeMsMax: Double
+    let vocabularyBoostMs: Double
 }
 
 struct BenchRun: Codable {
@@ -121,11 +126,12 @@ final class RecordingFallbackService: TranscriptionService {
 @MainActor
 public final class BenchRunner {
     private let options: BenchOptions
-    private let fluidService = FluidAudioTranscriptionService()
+    private let fluidService: FluidAudioTranscriptionService
     private let model: FluidAudioModel
 
     public init(options: BenchOptions) {
         self.options = options
+        self.fluidService = FluidAudioTranscriptionService(vocabularyModelDirectory: options.ctcDirectory)
         // Same definition as the app's TranscriptionModelRegistry entry; only `name` affects transcription.
         self.model = FluidAudioModel(
             name: options.modelName, displayName: options.modelName, description: "", size: "", speed: 0,
@@ -134,6 +140,7 @@ public final class BenchRunner {
         UserDefaults.standard.register(defaults: [
             "IsVADEnabled": true,
             FluidAudioStreamingProvider.inMemoryFinalizationKey: options.inMemoryFinalization,
+            FluidAudioVocabularyBooster.enabledKey: !options.vocabularyTerms.isEmpty,
         ])
     }
 
@@ -152,6 +159,13 @@ public final class BenchRunner {
             _ = try await fluidService.transcribe(audioURL: prewarm, model: model, context: requestContext())
             prewarmMs = RecordingFallbackService.ms(ContinuousClock.now - start)
             log("prewarm \(String(format: "%.0f", prewarmMs ?? 0)) ms")
+        }
+        // The app loads the boosting model and terms at recording start; load them up front here so the
+        // first measured clip is not the one that waits for the load.
+        if !options.vocabularyTerms.isEmpty {
+            let start = ContinuousClock.now
+            try await fluidService.vocabularyBooster.prepare(terms: options.vocabularyTerms)
+            log("vocabulary boost ready (\(options.vocabularyTerms.count) terms) \(String(format: "%.0f", RecordingFallbackService.ms(ContinuousClock.now - start))) ms")
         }
 
         var runs: [BenchRun] = []
@@ -226,14 +240,14 @@ public final class BenchRunner {
         do {
             // Key-down: the app prepares the session and the recorder starts delivering chunks at once.
             partials.start()
-            guard let callback = try await session.prepare(configuration: configuration, vocabulary: RecordingVocabulary())
+            guard let callback = try await session.prepare(configuration: configuration, vocabulary: RecordingVocabulary(terms: options.vocabularyTerms))
             else { throw VoiceInkEngineError.transcriptionFailed }
 
             await Self.feedRealTime(samples, chunkSamples: options.chunkSamples, speed: options.speed, to: callback)
 
             // Key-up: the last chunk has been handed over.
             let keyUp = ContinuousClock.now
-            let raw = try await session.transcribe(audioURL: wavURL, vocabulary: RecordingVocabulary())
+            let raw = try await session.transcribe(audioURL: wavURL, vocabulary: RecordingVocabulary(terms: options.vocabularyTerms))
             let text = TranscriptionOutputFilter.filter(raw)
             let latency = RecordingFallbackService.ms(ContinuousClock.now - keyUp)
 
@@ -244,7 +258,7 @@ public final class BenchRunner {
                     inFlightWaitMs: $0.inFlightWaitMs, finalDecodeMs: $0.finalDecodeMs,
                     finalDecodeSamples: $0.finalDecodeSamples, finish: $0.finish,
                     aheadDecodes: $0.aheadDecodes, aheadDecodeMsTotal: $0.aheadDecodeMsTotal,
-                    aheadDecodeMsMax: $0.aheadDecodeMsMax)
+                    aheadDecodeMsMax: $0.aheadDecodeMsMax, vocabularyBoostMs: $0.vocabularyBoostMs)
             }
             return BenchRun(
                 id: clip.id, set: clip.set, duration: clip.duration, repeatIndex: repeatIndex, cold: cold,

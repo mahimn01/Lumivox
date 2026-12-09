@@ -293,6 +293,7 @@ private struct EnhancementModelSettingsView: View {
 
 private struct AdvancedModelSettingsSection: View {
     @AppStorage("IsVADEnabled") private var isVADEnabled = true
+    @AppStorage(FluidAudioVocabularyBooster.enabledKey) private var isVocabularyBoostEnabled = false
     @AppStorage("AppendTrailingSpace") private var appendTrailingSpace = true
     @AppStorage("PrewarmModelOnWake") private var prewarmModelOnWake = true
     @AppStorage(CloudTranscriptionSettings.timeoutKey) private var cloudTimeout =
@@ -315,6 +316,15 @@ private struct AdvancedModelSettingsSection: View {
                 }
             }
             .searchAnchor(.voiceActivityDetection)
+
+            Toggle(isOn: $isVocabularyBoostEnabled) {
+                HStack(spacing: 4) {
+                    Text("Boost Dictionary Words")
+                    InfoTip(
+                        "For local Parakeet TDT models (such as Parakeet Ultra): re-checks each transcript against your Dictionary words with a small extra model (about 100 MB, downloaded once on first use) so names and jargon come out spelled your way."
+                    )
+                }
+            }
 
             Toggle(isOn: $prewarmModelOnWake) {
                 HStack(spacing: 4) {

@@ -12,6 +12,14 @@ class FluidAudioTranscriptionService: TranscriptionService {
     @MainActor private lazy var unifiedBatchModels = UnifiedModelCache {
         UnifiedAsrManager(encoderPrecision: FluidAudioModelManager.parakeetUnifiedPrecision)
     }
+    /// Dictionary-word boosting for Parakeet TDT transcripts (batch and streaming).
+    let vocabularyBooster: FluidAudioVocabularyBooster
+
+    /// `vocabularyModelDirectory` nil = FluidAudio's default model folder (the benchmark passes its own copy).
+    init(vocabularyModelDirectory: URL? = nil) {
+        vocabularyBooster = FluidAudioVocabularyBooster(modelDirectory: vocabularyModelDirectory)
+    }
+
     private var asrManager: AsrManager?
     private var nemotronAsrManager: StreamingNemotronMultilingualAsrManager?
     private var vadManager: VadManager?
@@ -192,9 +200,11 @@ class FluidAudioTranscriptionService: TranscriptionService {
         )
         var decoderState = TdtDecoderState.make(decoderLayers: await asrManager.decoderLayerCount)
         let result: ASRResult
+        var decodedAudio: [Float]?
         if UserDefaults.standard.bool(forKey: "IsVADEnabled") {
             let speechAudio = try await preparedSpeechAudio(from: audioURL)
             guard !speechAudio.isEmpty else { return "" }
+            decodedAudio = speechAudio
             result = try await asrManager.transcribe(
                 speechAudio,
                 decoderState: &decoderState,
@@ -208,7 +218,27 @@ class FluidAudioTranscriptionService: TranscriptionService {
             )
         }
 
-        return result.text
+        // Vocabulary boosting: optional, so it never fails or slows a transcription it cannot help.
+        let terms = context.vocabulary?.savedTerms ?? []
+        guard FluidAudioVocabularyBooster.isEnabled, !terms.isEmpty, let tokens = result.tokenTimings else {
+            return result.text
+        }
+        guard await vocabularyBooster.isReady(for: terms) else {
+            vocabularyBooster.prepareInBackground(terms: terms)
+            return result.text
+        }
+        let audio: [Float]
+        if let decodedAudio {
+            audio = decodedAudio
+        } else {
+            do {
+                audio = try loadAudioSamples(from: audioURL)
+            } catch {
+                logger.error("Vocabulary boost skipped, audio not readable: \(error.localizedDescription, privacy: .public)")
+                return result.text
+            }
+        }
+        return await vocabularyBooster.rescore(text: result.text, tokens: tokens, speech: audio, terms: terms)
     }
 
     private func loadAudioSamples(from audioURL: URL) throws -> [Float] {

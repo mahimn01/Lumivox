@@ -28,6 +28,14 @@ final class StreamingSpeechFinalizer {
         case empty, reused, spliced, decoded
     }
 
+    /// The final text, its tokens and the joined speech those token times refer to (for vocabulary boosting).
+    struct Final {
+        let text: String
+        let finish: Finish
+        let tokens: [TokenTiming]
+        let speech: [Float]
+    }
+
     private struct Speculation {
         let segments: [VadSegment]
         let lastSpeechChunk: Int
@@ -123,7 +131,7 @@ final class StreamingSpeechFinalizer {
     /// `tail` holds the samples after `processedSamples` (less than one VAD chunk once the loop has caught up).
     func finalText(
         totalSamples: Int, tail: ArraySlice<Float>, recording: (Range<Int>) -> [Float], decode: Decode
-    ) async throws -> (text: String, finish: Finish) {
+    ) async throws -> Final {
         try await analyze(tail)
         var finalResults = results
         let remaining = totalSamples - processedSamples
@@ -138,8 +146,11 @@ final class StreamingSpeechFinalizer {
         }
         let finalSpeechChunk = finalResults.lastIndex { $0.probability >= threshold } ?? -1
         let segments = await vad.segmentSpeech(from: finalResults, totalSamples: totalSamples, config: segmentation)
-        guard !segments.isEmpty else { return ("", .empty) }
+        guard !segments.isEmpty else { return Final(text: "", finish: .empty, tokens: [], speech: []) }
 
+        // A reused decode's segments match these up to the last one's end, so its token times start at the
+        // same point of this speech (words past a shorter final end are simply not boosted).
+        let speech = Self.speechAudio(segments, recording: recording)
         if let speculation, finalSpeechChunk <= speculation.lastSpeechChunk,
             Self.differOnlyInLastEnd(speculation.segments, segments),
             let specEnd = speculation.segments.last?.endSample(sampleRate: Self.rate),
@@ -152,20 +163,21 @@ final class StreamingSpeechFinalizer {
                         $0.probability < negativeThreshold
                     })
         {
-            return (speculation.decoded.text, .reused)
+            return Final(
+                text: speculation.decoded.text, finish: .reused, tokens: speculation.decoded.tokens, speech: speech)
         }
-        let speech = Self.speechAudio(segments, recording: recording)
-        if let speculation, let text = try await splice(speculation, finalSegments: segments, speech: speech, decode) {
-            return (text, .spliced)
+        if let speculation, let spliced = try await splice(speculation, finalSegments: segments, speech: speech, decode) {
+            return Final(text: spliced.text, finish: .spliced, tokens: spliced.tokens, speech: speech)
         }
-        return (try await decode(speech, reuse).text, .decoded)
+        let decoded = try await decode(speech, reuse)
+        return Final(text: decoded.text, finish: .decoded, tokens: decoded.tokens, speech: speech)
     }
 
     /// Keeps the ahead-of-time decode's words that had enough right context and decodes only the rest.
     /// Nil when the speech is short or the two decodes do not agree on the words at the join.
     private func splice(
         _ speculation: Speculation, finalSegments: [VadSegment], speech: [Float], _ decode: Decode
-    ) async throws -> String? {
+    ) async throws -> Decoded? {
         let speechSamples = min(Self.speechLength(finalSegments), speech.count)
         guard Double(speechSamples) / Double(Self.rate) >= Self.minimumSpliceSeconds else { return nil }
 
@@ -207,8 +219,14 @@ final class StreamingSpeechFinalizer {
             })
         else { return nil }
 
-        let tokens = Array(kept[..<keptWords[join].start]) + Array(fresh[freshWords[match].start...])
-        return tokens.map(\.token).joined().trimmingCharacters(in: .whitespaces)
+        // Fresh token times are moved from the tail's time base to the joined speech's.
+        let shifted = fresh[freshWords[match].start...].map {
+            TokenTiming(
+                token: $0.token, tokenId: $0.tokenId, startTime: $0.startTime + offset,
+                endTime: $0.endTime + offset, confidence: $0.confidence)
+        }
+        let tokens = Array(kept[..<keptWords[join].start]) + shifted
+        return Decoded(text: tokens.map(\.token).joined().trimmingCharacters(in: .whitespaces), tokens: tokens)
     }
 
     /// Words as (first token index, lowercased letters and digits, text as written); a leading space

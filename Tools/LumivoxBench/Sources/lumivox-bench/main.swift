@@ -12,6 +12,7 @@
 //   .build/release/lumivox-bench --manifest <clips/manifest.json> --out <results/x.json> --label baseline \
 //       [--repeats 3] [--ids a,b] [--chunk 170] [--model parakeet-ultra] [--cold] [--idle-gap 45] \
 //       [--latency-only] [--cut-tail 0.5] [--finalizer on|off] [--speed 1.0 (dev only)] [--git-rev <sha>]
+//       [--boost-vocab <terms.txt, one Dictionary word per line> [--ctc-dir <parakeet-ctc-110m-coreml>]]
 // Score with phase2/scripts/score.py.
 import Foundation
 import LumivoxCore
@@ -69,6 +70,11 @@ if let value = argumentValue("--speed").flatMap(Double.init) { options.speed = v
 if let value = argumentValue("--idle-gap").flatMap(Double.init) { options.idleGapSeconds = value }
 if let value = argumentValue("--cut-tail").flatMap(Double.init) { options.cutTailSeconds = value }
 if argumentValue("--finalizer") == "off" { options.inMemoryFinalization = false }
+if let path = argumentValue("--boost-vocab") {
+    options.vocabularyTerms = try String(contentsOfFile: path, encoding: .utf8)
+        .split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+}
+options.ctcDirectory = argumentValue("--ctc-dir").map { URL(fileURLWithPath: $0) }
 if let value = argumentValue("--model") { options.modelName = value }
 if let value = argumentValue("--git-rev") { options.gitRevision = value }
 if let value = argumentValue("--ids") { options.clipIDs = Set(value.split(separator: ",").map(String.init)) }

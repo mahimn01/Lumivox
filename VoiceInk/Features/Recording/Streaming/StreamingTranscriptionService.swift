@@ -329,7 +329,7 @@ class StreamingTranscriptionService {
                     "FluidAudioTranscriptionService required for FluidAudio streaming. Ensure it is passed to StreamingTranscriptionService."
                 )
             }
-            return FluidAudioStreamingProvider(fluidAudioService: fluidAudioService)
+            return FluidAudioStreamingProvider(fluidAudioService: fluidAudioService, vocabularyTerms: vocabulary.savedTerms)
         }
         if model.provider == .transcribeCpp {
             guard let transcribeCppService else {
