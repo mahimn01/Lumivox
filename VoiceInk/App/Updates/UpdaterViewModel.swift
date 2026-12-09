@@ -27,6 +27,15 @@ final class UpdaterViewModel: NSObject, ObservableObject, SPUUpdaterDelegate {
     override init() {
         super.init()
 
+        #if LOCAL_BUILD
+            // VoiceInk Local never starts Sparkle, so it can never download the official build over itself.
+            logger.notice("Sparkle is disabled in VoiceInk Local")
+        #else
+            startSparkle()
+        #endif
+    }
+
+    private func startSparkle() {
         let updater = updaterController.updater
 
         // The Dashboard-only implementation kept its own preference and forced
@@ -56,31 +65,48 @@ final class UpdaterViewModel: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
 
     func setAutomaticallyChecksForUpdates(_ value: Bool) {
-        guard automaticallyChecksForUpdates != value else { return }
-        updaterController.updater.automaticallyChecksForUpdates = value
+        #if LOCAL_BUILD
+            return
+        #else
+            guard automaticallyChecksForUpdates != value else { return }
+            updaterController.updater.automaticallyChecksForUpdates = value
+        #endif
     }
 
     func checkForUpdates() {
-        guard canCheckForUpdates else { return }
+        #if LOCAL_BUILD
+            return
+        #else
+            guard canCheckForUpdates else { return }
 
-        // This action also brings an existing update/progress window into focus.
-        // Manual checks remain available when automatic checks are off.
-        logger.notice("Update check requested source=manual")
-        updaterController.checkForUpdates(nil)
+            // This action also brings an existing update/progress window into focus.
+            // Manual checks remain available when automatic checks are off.
+            logger.notice("Update check requested source=manual")
+            updaterController.checkForUpdates(nil)
+        #endif
     }
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
-        // Protect every non-manual entry point, including a scheduled check
-        // queued just before the user disabled automatic checks.
-        guard updateCheck == .updates || updater.automaticallyChecksForUpdates else {
-            logger.notice("Update check blocked reason=automatic-checks-disabled")
+        #if LOCAL_BUILD
+            // Belt and braces: even if Sparkle were started somehow, refuse every check.
             throw NSError(
-                domain: "com.prakashjoshipax.voiceink.updates",
-                code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "Automatic update checks are disabled."]
+                domain: "com.mahimn.VoiceInkLocal.updates",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Updates are disabled in VoiceInk Local."]
             )
-        }
-        logger.notice("Update check started kind=\(updateCheck.rawValue, privacy: .public)")
+        #else
+            // Protect every non-manual entry point, including a scheduled check
+            // queued just before the user disabled automatic checks.
+            guard updateCheck == .updates || updater.automaticallyChecksForUpdates else {
+                logger.notice("Update check blocked reason=automatic-checks-disabled")
+                throw NSError(
+                    domain: "com.prakashjoshipax.voiceink.updates",
+                    code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "Automatic update checks are disabled."]
+                )
+            }
+            logger.notice("Update check started kind=\(updateCheck.rawValue, privacy: .public)")
+        #endif
     }
 
     func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {

@@ -275,6 +275,7 @@ struct SettingsView: View {
                 .disabled(launchAtLoginManager.isUpdating)
                 .searchAnchor(.launchAtLogin)
 
+                #if !LOCAL_BUILD
                 Toggle(
                     "Automatically Check for Updates",
                     isOn: Binding(
@@ -283,6 +284,7 @@ struct SettingsView: View {
                     ))
                     .help("Checks for updates in the background while VoiceInk is running.")
                     .searchAnchor(.automaticUpdates)
+                #endif
 
                 Toggle("Show Announcements", isOn: $enableAnnouncements)
                     .onChange(of: enableAnnouncements) { _, newValue in
@@ -294,6 +296,7 @@ struct SettingsView: View {
                     }
                     .searchAnchor(.showAnnouncements)
 
+                #if !LOCAL_BUILD
                 LabeledContent("Software Update") {
                     Button("Check for Updates") {
                         updaterViewModel.checkForUpdates()
@@ -301,6 +304,7 @@ struct SettingsView: View {
                     .disabled(!updaterViewModel.canCheckForUpdates)
                 }
                 .searchAnchor(.checkForUpdates)
+                #endif
 
                 LabeledContent("Reset Onboarding") {
                     Button("Reset") {

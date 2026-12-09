@@ -387,9 +387,11 @@ struct VoiceInkApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
 
+            #if !LOCAL_BUILD
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesView(updaterViewModel: updaterViewModel)
             }
+            #endif
         }
 
         MenuBarExtra(isInserted: $showMenuBarIcon) {

@@ -206,10 +206,17 @@ extension ViewType {
         .audio,
     ]
 
-    static let secondaryItems: [ViewType] = [
-        .settings,
-        .license,
-    ]
+    #if LOCAL_BUILD
+        // VoiceInk Local is always licensed, so the "VoiceInk Pro" licence page is hidden.
+        static let secondaryItems: [ViewType] = [
+            .settings,
+        ]
+    #else
+        static let secondaryItems: [ViewType] = [
+            .settings,
+            .license,
+        ]
+    #endif
 
     static var sidebarOrder: [ViewType] {
         primaryItems + secondaryItems
@@ -226,7 +233,11 @@ extension ViewType {
 
     static func assertSidebarItemsCoverAllCases() {
         #if DEBUG
-            let sidebarItems = primaryItems + secondaryItems
+            #if LOCAL_BUILD
+                let sidebarItems = primaryItems + secondaryItems + [.license]
+            #else
+                let sidebarItems = primaryItems + secondaryItems
+            #endif
             assert(Set(sidebarItems) == Set(allCases) && sidebarItems.count == allCases.count)
         #endif
     }

@@ -1,0 +1,26 @@
+// VoiceInkLocal.xcconfig
+// Personal "VoiceInk Local" build: same app as the official Release, under its own name and bundle id,
+// so it can sit next to /Applications/VoiceInk.app without sharing data, Keychain items, defaults or permissions.
+// Applied only by scripts/build-local.sh (xcodebuild -xcconfig) on top of Release. Normal Xcode configurations
+// and the official release are unchanged. Note: upstream's `make local` also sets LOCAL_BUILD, so a `make local`
+// build would share VoiceInk Local's data folder and Keychain namespace (and have Sparkle off) despite keeping
+// the official bundle id. Use scripts/build-local.sh instead; `make local` also deletes folders outside the repo.
+
+// Upstream's local-build settings: manual signing, no team, and the LOCAL_BUILD Swift flag.
+#include "LocalBuild.xcconfig"
+
+// A -xcconfig file applies to EVERY target in the build: the app, the Refine XPC helper and every Swift
+// package. So each override below is looked up by TARGET_NAME and only exists for the "VoiceInk" app target;
+// every other target falls back to its own value through $(inherited).
+// The Refine XPC helper keeps com.prakashjoshipax.VoiceInk.RefineXPC: embedded XPC services are private to
+// their host app, and the app connects to it by that exact name (Shared/VoiceInkRefineXPCProtocol.swift).
+VOICEINK_LOCAL_PRODUCT_NAME_VoiceInk = VoiceInk Local
+VOICEINK_LOCAL_BUNDLE_ID_VoiceInk = com.mahimn.VoiceInkLocal
+VOICEINK_LOCAL_DISPLAY_NAME_VoiceInk = VoiceInk Local
+// Keep the Swift module name "VoiceInk" (Debug pins it the same way), so the code behaves exactly like Release.
+VOICEINK_LOCAL_MODULE_NAME_VoiceInk = VoiceInk
+
+PRODUCT_NAME = $(VOICEINK_LOCAL_PRODUCT_NAME_$(TARGET_NAME):default=$(inherited))
+PRODUCT_BUNDLE_IDENTIFIER = $(VOICEINK_LOCAL_BUNDLE_ID_$(TARGET_NAME):default=$(inherited))
+INFOPLIST_KEY_CFBundleDisplayName = $(VOICEINK_LOCAL_DISPLAY_NAME_$(TARGET_NAME):default=$(inherited))
+PRODUCT_MODULE_NAME = $(VOICEINK_LOCAL_MODULE_NAME_$(TARGET_NAME):default=$(inherited))

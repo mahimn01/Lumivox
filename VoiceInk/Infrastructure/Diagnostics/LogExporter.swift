@@ -54,9 +54,16 @@ final class LogExporter {
         let position = store.position(date: startDate)
         let entries = try store.getEntries(at: position, matching: predicate)
         var logCount = 0
+        #if LOCAL_BUILD
+            // The official app logs under the same subsystem, so keep only this app's own process.
+            let ownProcessName = ProcessInfo.processInfo.processName
+        #endif
 
         for entry in entries {
             guard let logEntry = entry as? OSLogEntryLog else { continue }
+            #if LOCAL_BUILD
+                guard logEntry.process == ownProcessName else { continue }
+            #endif
             guard logEntry.date >= startDate else { continue }
             if logEntry.date > exportDate { break }
 

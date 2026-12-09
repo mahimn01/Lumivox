@@ -157,7 +157,17 @@ enum AppSearchIndex {
 
     /// Every page and its controls. Keywords are synonyms people type ("hotkey", "um").
     private static var entries: [Entry] {
-        pages + settings + audio + models + dictionary + modes + history + other
+        #if LOCAL_BUILD
+            // VoiceInk Local has no licence page and no updater, so their results are left out.
+            let hiddenAnchors: Set<SearchAnchor> = [.checkForUpdates, .automaticUpdates]
+            return (pages + settings + audio + models + dictionary + modes + history + other).filter { entry in
+                if entry.page == .license { return false }
+                if let anchor = entry.anchor, hiddenAnchors.contains(anchor) { return false }
+                return true
+            }
+        #else
+            return pages + settings + audio + models + dictionary + modes + history + other
+        #endif
     }
 
     private static var pages: [Entry] {
