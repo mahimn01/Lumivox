@@ -32,12 +32,18 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
     private let minimumAudioSamples = ASRConstants.minimumRequiredSamples(forSampleRate: ASRConstants.sampleRate)
     private let minNewSamples = ASRConstants.minimumRequiredSamples(forSampleRate: ASRConstants.sampleRate)
 
+    // Diagnostics only (StreamingFinalizationDiagnostics); never read by the transcription logic.
+    private var pendingFallbackDiagnostics = false
+    private var lastFinalDecodeSamples = 0
+
     var stopDisposition: StreamingStopDisposition {
-        confirmationLock.withLock {
+        let disposition: StreamingStopDisposition = confirmationLock.withLock {
             confirmedSegmentCount < minimumConfirmedSegmentsForStreamingFinalization
                 ? .useBatchFallback
                 : .finalizeStreaming
         }
+        if disposition == .useBatchFallback { pendingFallbackDiagnostics = true }
+        return disposition
     }
 
     init(fluidAudioService: FluidAudioTranscriptionService, config: AgreementConfig = AgreementConfig()) {
@@ -87,19 +93,35 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
     }
 
     func commit() async throws {
+        let waitStart = Date()
         transcriptionTask?.cancel()
         await transcriptionTask?.value
         transcriptionTask = nil
+        var stats = finalizationStatsSnapshot()
+        stats.inFlightWaitMs = Date().timeIntervalSince(waitStart) * 1000
 
         // Run a clean final ASR pass on the unconfirmed audio portion.
+        let decodeStart = Date()
+        lastFinalDecodeSamples = 0
         let remainingText = await transcribeRemainingAudio() ?? ""
+        stats.finalDecodeMs = Date().timeIntervalSince(decodeStart) * 1000
+        stats.finalDecodeSamples = lastFinalDecodeSamples
+        StreamingFinalizationDiagnostics.record(stats)
         eventsContinuation?.yield(.committed(text: remainingText))
     }
 
     func disconnect() async {
+        let waitStart = Date()
         transcriptionTask?.cancel()
         await transcriptionTask?.value
         transcriptionTask = nil
+        if pendingFallbackDiagnostics {
+            pendingFallbackDiagnostics = false
+            var stats = finalizationStatsSnapshot()
+            stats.usedBatchFallback = true
+            stats.inFlightWaitMs = Date().timeIntervalSince(waitStart) * 1000
+            StreamingFinalizationDiagnostics.record(stats)
+        }
 
         await asrManager?.cleanup()
         asrManager = nil
@@ -117,6 +139,19 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
     }
 
     // MARK: - Private
+
+    private func finalizationStatsSnapshot() -> StreamingFinalizationStats {
+        let bufferedSamples = bufferLock.withLock { trimmedSampleCount + audioBuffer.count }
+        let seekTime =
+            agreementEngine.hypothesisStartTime > 0
+            ? agreementEngine.hypothesisStartTime
+            : agreementEngine.confirmedEndTime
+        var stats = StreamingFinalizationStats()
+        stats.confirmedSegments = confirmationLock.withLock { confirmedSegmentCount }
+        stats.bufferedSeconds = Double(bufferedSamples) / sampleRate
+        stats.tailSeconds = max(0, stats.bufferedSeconds - seekTime)
+        return stats
+    }
 
     private func startTranscriptionLoop() {
         transcriptionTask = Task { [weak self] in
@@ -278,6 +313,7 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
             guard !speechAudio.isEmpty else { return nil }
             // Keep short spoken tails and final punctuation with decoder padding.
             speechAudio += [Float](repeating: 0, count: 16_000)
+            lastFinalDecodeSamples = speechAudio.count
             var state = TdtDecoderState.make(decoderLayers: decoderLayerCount)
             let result = try await asrManager.transcribe(
                 speechAudio,
