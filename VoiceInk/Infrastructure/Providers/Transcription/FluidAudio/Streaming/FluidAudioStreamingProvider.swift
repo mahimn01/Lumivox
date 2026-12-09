@@ -10,6 +10,8 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
     private var eventsContinuation: AsyncStream<StreamingTranscriptionEvent>.Continuation?
 
     private(set) var transcriptionEvents: AsyncStream<StreamingTranscriptionEvent>
+    private let finalTextStream: AsyncStream<String>
+    private let finalTextContinuation: AsyncStream<String>.Continuation
 
     private var audioBuffer: [Float] = []
     private let bufferLock = NSLock()
@@ -35,8 +37,34 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
     // Diagnostics only (StreamingFinalizationDiagnostics); never read by the transcription logic.
     private var pendingFallbackDiagnostics = false
     private var lastFinalDecodeSamples = 0
+    private var aheadDecodes = 0
+    private var aheadDecodeMsTotal = 0.0
+    private var aheadDecodeMsMax = 0.0
+
+    /// Finalizes from the in-memory recording when VAD is on. While it is active the audio buffer is
+    /// never trimmed, so it holds the whole recording (the batch path also loads the whole file).
+    private var finalizer: StreamingSpeechFinalizer?
+    /// Set when streaming VAD fails mid-recording; key-up then uses the batch fallback.
+    /// Guarded by `confirmationLock`: `stopDisposition` reads it while the loop may write it.
+    private var _finalizerFailed = false
+    private var finalizerFailed: Bool {
+        get { confirmationLock.withLock { _finalizerFailed } }
+        set { confirmationLock.withLock { _finalizerFailed = newValue } }
+    }
+    /// Hidden kill switch (no UI): set false to restore the agreement-based finish.
+    static let inMemoryFinalizationKey = "FluidAudioInMemoryFinalization"
+    /// How often VAD catches up while recording (half of one 4096-sample VAD chunk).
+    private let vadIntervalSeconds = 0.128
+
+    /// The full final transcript, when `finalizer` produces it.
+    var finalizationEvents: AsyncStream<String>? { finalizer == nil ? nil : finalTextStream }
 
     var stopDisposition: StreamingStopDisposition {
+        if finalizer != nil {
+            guard finalizerFailed else { return .finalizeStreaming }
+            pendingFallbackDiagnostics = true
+            return .useBatchFallback
+        }
         let disposition: StreamingStopDisposition = confirmationLock.withLock {
             confirmedSegmentCount < minimumConfirmedSegmentsForStreamingFinalization
                 ? .useBatchFallback
@@ -54,11 +82,13 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
         var continuation: AsyncStream<StreamingTranscriptionEvent>.Continuation!
         transcriptionEvents = AsyncStream { continuation = $0 }
         eventsContinuation = continuation
+        (finalTextStream, finalTextContinuation) = AsyncStream.makeStream(of: String.self)
     }
 
     deinit {
         transcriptionTask?.cancel()
         eventsContinuation?.finish()
+        finalTextContinuation.finish()
     }
 
     func connect(model: any TranscriptionModel, language: String?) async throws {
@@ -77,6 +107,13 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
         lastTranscribedSampleCount = 0
         confirmationLock.withLock {
             confirmedSegmentCount = 0
+        }
+        finalizerFailed = false
+        (aheadDecodes, aheadDecodeMsTotal, aheadDecodeMsMax) = (0, 0, 0)
+        if UserDefaults.standard.object(forKey: Self.inMemoryFinalizationKey) as? Bool ?? true,
+            let vad = await fluidAudioService.streamingVadManager()
+        {
+            finalizer = await StreamingSpeechFinalizer(vad: vad)
         }
 
         startTranscriptionLoop()
@@ -99,6 +136,38 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
         transcriptionTask = nil
         var stats = finalizationStatsSnapshot()
         stats.inFlightWaitMs = Date().timeIntervalSince(waitStart) * 1000
+
+        if let finalizer {
+            // Errors propagate so the session falls back to batch transcription of the saved file.
+            if finalizerFailed {
+                pendingFallbackDiagnostics = true
+                throw ASRError.processingFailed("Streaming finalizer failed during recording")
+            }
+            let decodeStart = Date()
+            lastFinalDecodeSamples = 0
+            let (total, tail) = bufferLock.withLock { () -> (Int, ArraySlice<Float>) in
+                let start = min(audioBuffer.count, max(0, finalizer.processedSamples - trimmedSampleCount))
+                return (trimmedSampleCount + audioBuffer.count, ArraySlice(audioBuffer[start...]))
+            }
+            let result: (text: String, finish: StreamingSpeechFinalizer.Finish)
+            do {
+                result = try await finalizer.finalText(
+                    totalSamples: total, tail: tail, recording: recordedAudio, decode: decodeSpeech)
+            } catch {
+                pendingFallbackDiagnostics = true
+                throw error
+            }
+            stats.finalDecodeMs = Date().timeIntervalSince(decodeStart) * 1000
+            stats.finalDecodeSamples = lastFinalDecodeSamples
+            stats.finish = result.finish.rawValue
+            stats.aheadDecodes = aheadDecodes
+            stats.aheadDecodeMsTotal = aheadDecodeMsTotal
+            stats.aheadDecodeMsMax = aheadDecodeMsMax
+            stats.tailSeconds = 0
+            StreamingFinalizationDiagnostics.record(stats)
+            finalTextContinuation.yield(result.text)
+            return
+        }
 
         // Run a clean final ASR pass on the unconfirmed audio portion.
         let decodeStart = Date()
@@ -123,6 +192,7 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
             StreamingFinalizationDiagnostics.record(stats)
         }
 
+        finalizer = nil
         await asrManager?.cleanup()
         asrManager = nil
         decoderLayerCount = 0
@@ -155,19 +225,84 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
 
     private func startTranscriptionLoop() {
         transcriptionTask = Task { [weak self] in
+            var lastPass = ContinuousClock.now
             while !Task.isCancelled {
+                let usesFinalizer = self?.finalizer != nil
+                let interval = self?.config.transcribeIntervalSeconds ?? 1.0
                 do {
                     try await Task.sleep(
-                        nanoseconds: UInt64(
-                            (self?.config.transcribeIntervalSeconds ?? 1.0) * 1_000_000_000
-                        ))
+                        nanoseconds: UInt64((usesFinalizer ? (self?.vadIntervalSeconds ?? 0.128) : interval) * 1_000_000_000))
                 } catch {
                     break
                 }
                 guard !Task.isCancelled else { break }
+                if usesFinalizer {
+                    await self?.advanceFinalizer()
+                    guard ContinuousClock.now - lastPass >= .seconds(interval) else { continue }
+                }
+                lastPass = .now
                 await self?.runTranscriptionPass()
             }
         }
+    }
+
+    /// Runs VAD on new audio and, when speech pauses or runs on, decodes the speech so far ahead of key-up.
+    private func advanceFinalizer() async {
+        guard let finalizer, !finalizerFailed else { return }
+        let newAudio = bufferLock.withLock { () -> ArraySlice<Float> in
+            let start = min(audioBuffer.count, max(0, finalizer.processedSamples - trimmedSampleCount))
+            return ArraySlice(audioBuffer[start...])
+        }
+        do {
+            try await finalizer.analyze(newAudio)
+            guard !Task.isCancelled, let reason = finalizer.dueSpeculation else { return }
+            let started = Date()
+            defer {
+                let ms = Date().timeIntervalSince(started) * 1000
+                aheadDecodes += 1
+                aheadDecodeMsTotal += ms
+                aheadDecodeMsMax = max(aheadDecodeMsMax, ms)
+            }
+            switch reason {
+            case .pause where !finalizer.hasSpliceBase:
+                // Key-up cancels this loop. On a short recording a decode made at a pause is usually the
+                // final text, so it runs in its own task that the cancel does not reach, and commit() waits
+                // for it. On longer ones a key-up mid-decode is cheaper as a splice, so the cancel applies.
+                let speculation = Task {
+                    try await finalizer.speculate(recording: recordedAudio, decode: decodeSpeech)
+                }
+                try await speculation.value
+            case .pause, .periodic:
+                try await finalizer.speculate(recording: recordedAudio, decode: decodeSpeech)
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            if Task.isCancelled { return }
+            logger.error("Streaming finalizer failed; key-up will use batch transcription: \(error, privacy: .public)")
+            finalizerFailed = true
+        }
+    }
+
+    /// Samples of the recording in an absolute range (clamped to what is buffered).
+    private func recordedAudio(_ range: Range<Int>) -> [Float] {
+        bufferLock.withLock {
+            let lower = min(audioBuffer.count, max(0, range.lowerBound - trimmedSampleCount))
+            let upper = min(audioBuffer.count, max(lower, range.upperBound - trimmedSampleCount))
+            return Array(audioBuffer[lower..<upper])
+        }
+    }
+
+    /// Decodes joined speech the way the batch path does (fresh decoder state, no extra padding).
+    private func decodeSpeech(
+        _ speech: [Float], reuse: BatchWindowReuseContext?
+    ) async throws -> StreamingSpeechFinalizer.Decoded {
+        guard !speech.isEmpty else { return .init(text: "", tokens: []) }
+        guard let asrManager else { throw ASRError.notInitialized }
+        lastFinalDecodeSamples = speech.count
+        var state = TdtDecoderState.make(decoderLayers: decoderLayerCount)
+        let result = try await asrManager.transcribe(speech, decoderState: &state, language: languageHint, reuse: reuse)
+        return .init(text: result.text, tokens: result.tokenTimings ?? [])
     }
 
     private func runTranscriptionPass() async {
@@ -180,6 +315,8 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
 
         guard absoluteSampleCount - lastTranscribedSampleCount >= minNewSamples else { return }
         guard absoluteSampleCount >= minimumAudioSamples else { return }
+        // Nothing new was said since the last pass, so the preview would not change.
+        if let finalizer, !finalizer.hasSpeech(after: lastTranscribedSampleCount) { return }
 
         isTranscribing = true
         defer { isTranscribing = false }
@@ -269,8 +406,9 @@ final class FluidAudioStreamingProvider: StreamingTranscriptionProvider {
             }
 
             // Trim audio up to the hypothesis start point, keeping unconfirmed audio intact.
+            // The finalizer needs the whole recording, so nothing is trimmed while it is active.
             let newHypothesisStartTime = agreementEngine.hypothesisStartTime
-            if newHypothesisStartTime > 0 {
+            if newHypothesisStartTime > 0, finalizer == nil {
                 let safeTrimPoint = max(0, Int(newHypothesisStartTime * sampleRate))
                 let samplesToTrim = safeTrimPoint - trimmedSampleCount
                 if samplesToTrim > 0 {

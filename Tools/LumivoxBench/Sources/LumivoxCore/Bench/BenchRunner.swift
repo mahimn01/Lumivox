@@ -34,6 +34,8 @@ public struct BenchOptions: Sendable {
     public var prewarmWavURL: URL?
     /// Seconds cut from the end of every clip (0.5 = key-up right as speech ends; the clips carry 0.5 s of tail).
     public var cutTailSeconds = 0.0
+    /// false = the app's hidden kill switch is set (agreement-based finish, as in 6494bf4a).
+    public var inMemoryFinalization = true
     public var gitRevision = ""
 
     public init(manifestURL: URL, outputURL: URL, label: String) {
@@ -51,6 +53,10 @@ struct BenchFinalization: Codable {
     let inFlightWaitMs: Double
     let finalDecodeMs: Double
     let finalDecodeSamples: Int
+    let finish: String?
+    let aheadDecodes: Int
+    let aheadDecodeMsTotal: Double
+    let aheadDecodeMsMax: Double
 }
 
 struct BenchRun: Codable {
@@ -75,6 +81,7 @@ struct BenchRun: Codable {
 
 struct BenchResult: Codable {
     let cutTailSeconds: Double
+    let inMemoryFinalization: Bool
     let label: String
     let gitRevision: String
     let model: String
@@ -124,7 +131,10 @@ public final class BenchRunner {
             name: options.modelName, displayName: options.modelName, description: "", size: "", speed: 0,
             accuracy: 0, ramUsage: 0, supportsStreaming: true, supportedLanguages: [:])
         // In-memory registration only (never `set`): mirrors the app's AppDefaults for keys the pipeline reads.
-        UserDefaults.standard.register(defaults: ["IsVADEnabled": true])
+        UserDefaults.standard.register(defaults: [
+            "IsVADEnabled": true,
+            FluidAudioStreamingProvider.inMemoryFinalizationKey: options.inMemoryFinalization,
+        ])
     }
 
     public func run() async throws {
@@ -161,7 +171,8 @@ public final class BenchRunner {
         }
 
         let result = BenchResult(
-            cutTailSeconds: options.cutTailSeconds, label: options.label, gitRevision: options.gitRevision, model: options.modelName,
+            cutTailSeconds: options.cutTailSeconds, inMemoryFinalization: options.inMemoryFinalization,
+            label: options.label, gitRevision: options.gitRevision, model: options.modelName,
             chunkSamples: options.chunkSamples, speed: options.speed, repeats: repeats, cold: options.cold,
             startedAt: startedAt, loadAverageStart: loadStart, loadAverageEnd: Self.loadAverage(),
             prewarmMs: prewarmMs, runs: runs)
@@ -231,7 +242,9 @@ public final class BenchRunner {
                     usedBatchFallback: $0.usedBatchFallback, confirmedSegments: $0.confirmedSegments,
                     bufferedSeconds: $0.bufferedSeconds, tailSeconds: $0.tailSeconds,
                     inFlightWaitMs: $0.inFlightWaitMs, finalDecodeMs: $0.finalDecodeMs,
-                    finalDecodeSamples: $0.finalDecodeSamples)
+                    finalDecodeSamples: $0.finalDecodeSamples, finish: $0.finish,
+                    aheadDecodes: $0.aheadDecodes, aheadDecodeMsTotal: $0.aheadDecodeMsTotal,
+                    aheadDecodeMsMax: $0.aheadDecodeMsMax)
             }
             return BenchRun(
                 id: clip.id, set: clip.set, duration: clip.duration, repeatIndex: repeatIndex, cold: cold,

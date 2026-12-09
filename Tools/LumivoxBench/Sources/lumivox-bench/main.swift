@@ -11,7 +11,7 @@
 //   swift build -c release
 //   .build/release/lumivox-bench --manifest <clips/manifest.json> --out <results/x.json> --label baseline \
 //       [--repeats 3] [--ids a,b] [--chunk 170] [--model parakeet-ultra] [--cold] [--idle-gap 45] \
-//       [--latency-only] [--cut-tail 0.5] [--speed 1.0 (dev only)] [--git-rev <sha>]
+//       [--latency-only] [--cut-tail 0.5] [--finalizer on|off] [--speed 1.0 (dev only)] [--git-rev <sha>]
 // Score with phase2/scripts/score.py.
 import Foundation
 import LumivoxCore
@@ -68,6 +68,7 @@ if let value = argumentValue("--chunk").flatMap(Int.init) { options.chunkSamples
 if let value = argumentValue("--speed").flatMap(Double.init) { options.speed = value }
 if let value = argumentValue("--idle-gap").flatMap(Double.init) { options.idleGapSeconds = value }
 if let value = argumentValue("--cut-tail").flatMap(Double.init) { options.cutTailSeconds = value }
+if argumentValue("--finalizer") == "off" { options.inMemoryFinalization = false }
 if let value = argumentValue("--model") { options.modelName = value }
 if let value = argumentValue("--git-rev") { options.gitRevision = value }
 if let value = argumentValue("--ids") { options.clipIDs = Set(value.split(separator: ",").map(String.init)) }

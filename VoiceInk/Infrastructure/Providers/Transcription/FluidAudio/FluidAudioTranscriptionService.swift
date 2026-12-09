@@ -254,6 +254,17 @@ class FluidAudioTranscriptionService: TranscriptionService {
         }
     }
 
+    /// VAD for finalizing streaming recordings in memory; nil when VAD is off in settings or fails to load.
+    func streamingVadManager() async -> VadManager? {
+        guard UserDefaults.standard.bool(forKey: "IsVADEnabled") else { return nil }
+        do {
+            return try await getOrLoadVadManager()
+        } catch {
+            logger.notice("VAD unavailable for streaming finalization: \(error, privacy: .public)")
+            return nil
+        }
+    }
+
     private func getOrLoadVadManager() async throws -> VadManager {
         if let vadManager { return vadManager }
         let manager = try await VadManager(config: VadConfig(defaultThreshold: 0.7))

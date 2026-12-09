@@ -16,6 +16,13 @@ struct StreamingFinalizationStats: Sendable {
     var finalDecodeMs: Double = 0
     /// Samples handed to the final ASR call, padding included.
     var finalDecodeSamples = 0
+    /// In-memory finish: "reused" (decode made before key-up, no ASR at key-up), "spliced" (only the
+    /// end decoded again), "decoded" (all speech decoded again) or "empty"; nil on the older paths.
+    var finish: String?
+    /// Decodes made while recording (ahead of key-up), their total and longest time.
+    var aheadDecodes = 0
+    var aheadDecodeMsTotal = 0.0
+    var aheadDecodeMsMax = 0.0
 }
 
 enum StreamingFinalizationDiagnostics {
@@ -26,7 +33,7 @@ enum StreamingFinalizationDiagnostics {
     static func record(_ stats: StreamingFinalizationStats) {
         lock.withLock { lastStats = stats }
         logger.notice(
-            "Finalization batchFallback=\(stats.usedBatchFallback, privacy: .public) confirmedSegments=\(stats.confirmedSegments, privacy: .public) buffered=\(stats.bufferedSeconds, format: .fixed(precision: 2), privacy: .public)s tail=\(stats.tailSeconds, format: .fixed(precision: 2), privacy: .public)s inFlightWait=\(stats.inFlightWaitMs, format: .fixed(precision: 1), privacy: .public)ms finalDecode=\(stats.finalDecodeMs, format: .fixed(precision: 1), privacy: .public)ms finalSamples=\(stats.finalDecodeSamples, privacy: .public)"
+            "Finalization batchFallback=\(stats.usedBatchFallback, privacy: .public) confirmedSegments=\(stats.confirmedSegments, privacy: .public) buffered=\(stats.bufferedSeconds, format: .fixed(precision: 2), privacy: .public)s tail=\(stats.tailSeconds, format: .fixed(precision: 2), privacy: .public)s inFlightWait=\(stats.inFlightWaitMs, format: .fixed(precision: 1), privacy: .public)ms finalDecode=\(stats.finalDecodeMs, format: .fixed(precision: 1), privacy: .public)ms finalSamples=\(stats.finalDecodeSamples, privacy: .public) finish=\(stats.finish ?? "-", privacy: .public) aheadDecodes=\(stats.aheadDecodes, privacy: .public) aheadMax=\(stats.aheadDecodeMsMax, format: .fixed(precision: 1), privacy: .public)ms"
         )
     }
 
