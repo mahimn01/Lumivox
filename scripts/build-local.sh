@@ -9,7 +9,7 @@
 #   without ever touching the official app, its data, its preferences or its Keychain items.
 #
 # How to run
-#   /Users/mahimn/Documents/Dev/VoiceInk/scripts/build-local.sh
+#   ./scripts/build-local.sh
 #   Optional environment variables:
 #     VOICEINK_LOCAL_SIGN_IDENTITY  Signing identity (SHA-1 or name). "-" forces ad-hoc signing.
 #                                   Default: the single "Apple Development" identity if exactly one exists,
