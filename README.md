@@ -101,9 +101,9 @@ Whole-clip decode on the same clips. WER for all clips / jargon clips:
 | Model | WER all / jargon |
 | --- | --- |
 | Parakeet Ultra | 3.89% / 6.51% |
-| Parakeet Pro | 4.17% / 7.77% |
+| Fluid Speech Pro | 4.17% / 7.77% |
 | Ultra + boost | 2.76% / 3.15% |
-| Pro + boost | 3.04% / 4.41% |
+| Fluid Speech Pro + boost | 3.04% / 4.41% |
 
 Ultra stays the choice.
 
